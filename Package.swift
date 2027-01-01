@@ -11,12 +11,8 @@ let package = Package(
         .executable(name: "MacDict", targets: ["MacDict"])
     ],
     targets: [
-        .systemLibrary(
-            name: "CSQLite"
-        ),
         .target(
             name: "MacDictCore",
-            dependencies: ["CSQLite"],
             resources: [.process("PrivacyInfo.xcprivacy")]
         ),
         .executableTarget(
@@ -25,8 +21,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MacDictCoreTests",
-            dependencies: ["MacDictCore"],
-            resources: [.process("Fixtures")]
+            dependencies: ["MacDictCore"]
         )
     ],
     swiftLanguageVersions: [.v5]
