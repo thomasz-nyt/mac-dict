@@ -17,7 +17,7 @@ public enum WordLocator {
         // Some apps answer with the whole paragraph's frame for any range, which would always
         // match the first word.
         if found.count > 1, let first = found.first, let last = found.last,
-           bounds(first.range) == bounds(last.range) {
+           let frame = bounds(first.range), !frame.isEmpty, frame == bounds(last.range) {
             return .positionsUnavailable
         }
         var measured = false

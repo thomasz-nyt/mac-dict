@@ -3,11 +3,16 @@ import ApplicationServices
 import MacDictCore
 
 struct PointedWordReader {
+    struct ClickTarget {
+        let point: CGPoint
+        let processID: pid_t
+    }
+
     enum Outcome {
         case word(String)
         case nothingThere
-        /// `plainTextPoint` is set when the pointer is on plain text, which is safe to double-click.
-        case positionsUnavailable(plainTextPoint: CGPoint?)
+        /// `target` is set when the pointer is on text that is safe to double-click.
+        case positionsUnavailable(target: ClickTarget?)
     }
 
     private static let chromiumBrowsers: Set<String> = [
@@ -27,19 +32,25 @@ struct PointedWordReader {
     }
 
     func wordUnderPointer() -> Outcome {
-        guard var point = CGEvent(source: nil)?.location else { return .nothingThere }
+        guard let point = CGEvent(source: nil)?.location else { return .nothingThere }
         // Selected text can be left over from earlier, so it counts only when pointed at.
-        if let selected = selectedText(at: point) { return .word(selected) }
+        let selected = selectedText(at: point)
 
         var found: AXUIElement?
         AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found)
-        guard let element = found,
-              let text = attribute(element, kAXValueAttribute) as? String else {
-            return .nothingThere
+        guard let element = found else { return .nothingThere }
+        switch word(in: element, at: point) {
+        case .word(let word):
+            // A selection's frame can also cover words outside it, so it must contain this one.
+            guard let selected, selected.contains(word) else { return .word(word) }
+            return .word(selected)
+        case let other:
+            return selected.map(Outcome.word) ?? other
         }
+    }
 
-        let isPlainText = attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole
-        let unavailable = Outcome.positionsUnavailable(plainTextPoint: isPlainText ? point : nil)
+    private func word(in element: AXUIElement, at point: CGPoint) -> Outcome {
+        guard let text = attribute(element, kAXValueAttribute) as? String else { return .nothingThere }
 
         switch WordLocator.word(in: text, at: point, bounds: { bounds(of: $0, in: element) }) {
         case .word(let word):
@@ -47,19 +58,36 @@ struct PointedWordReader {
         case .nothingThere:
             return .nothingThere
         case .positionsUnavailable:
-            guard let value = AXValueCreate(.cgPoint, &point),
-                  let result = parameterized(element, kAXRangeForPositionParameterizedAttribute, value) else {
-                return unavailable
+            var position = point
+            if let value = AXValueCreate(.cgPoint, &position),
+               let result = parameterized(element, kAXRangeForPositionParameterizedAttribute, value) {
+                var range = CFRange()
+                AXValueGetValue(result as! AXValue, .cfRange, &range)
+                // Some apps answer 0 for every point, which would always return the first word.
+                if range.location > 0, let word = WordLocator.word(in: text, atCharacter: range.location) {
+                    return .word(word)
+                }
             }
-            var range = CFRange()
-            AXValueGetValue(result as! AXValue, .cfRange, &range)
-            // Some apps answer 0 for every point, which would always return the first word.
-            guard range.location > 0,
-                  let word = WordLocator.word(in: text, atCharacter: range.location) else {
-                return unavailable
-            }
-            return .word(word)
+            return .positionsUnavailable(target: clickTarget(element, at: point))
         }
+    }
+
+    private func clickTarget(_ element: AXUIElement, at point: CGPoint) -> ClickTarget? {
+        var chain: [ClickSafety.Element] = []
+        var current: AXUIElement? = element
+        while let item = current, chain.count < 30 {
+            var actions: CFArray?
+            AXUIElementCopyActionNames(item, &actions)
+            let role = attribute(item, kAXRoleAttribute) as? String ?? ""
+            chain.append(ClickSafety.Element(role: role, actions: actions as? [String] ?? []))
+            current = attribute(item, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        var processID: pid_t = 0
+        guard ClickSafety.canDoubleClick(chain),
+              AXUIElementGetPid(element, &processID) == .success else {
+            return nil
+        }
+        return ClickTarget(point: point, processID: processID)
     }
 
     private func selectedText(at point: CGPoint) -> String? {

@@ -29,11 +29,12 @@ fi
 
 # A stable identity keeps the Accessibility permission across rebuilds; "-" signs anonymously.
 IDENTITY="${SIGN_IDENTITY:-MacDict Local Signing}"
-if ! security find-identity -p codesigning | grep -qF "$IDENTITY"; then
+if ! security find-identity -p codesigning | grep -F "$IDENTITY" >/dev/null; then
     IDENTITY="-"
     echo "No signing certificate. Run Scripts/create-signing-certificate.sh once to keep permissions."
 fi
-codesign --force --deep --sign "$IDENTITY" "$APP_DIR"
+# The hardened runtime stops other programs injecting code to borrow the Accessibility permission.
+codesign --force --deep --options runtime --sign "$IDENTITY" "$APP_DIR"
 
 echo "Built $APP_DIR"
 echo "Run with: open '$APP_DIR'"

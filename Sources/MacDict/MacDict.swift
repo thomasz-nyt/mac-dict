@@ -624,13 +624,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         requestAccessibilityIfNeeded()
 
         guard tapMonitor.start() else {
-            model.search.errorMessage = "No trackpad was found, so three-finger tap is off."
+            warn("No trackpad was found, so three-finger tap is off.")
             return
         }
         if systemLookUpUsesThreeFingerTap {
-            model.search.errorMessage =
-                "Turn off “Look up & data detectors” in System Settings → Trackpad, or both will answer a tap."
+            warn("Turn off “Look up & data detectors” in System Settings → Trackpad, or both will answer a tap.")
         }
+    }
+
+    /// Keeps an earlier warning, such as a shortcut conflict, from being replaced.
+    private func warn(_ message: String) {
+        model.search.errorMessage = [model.search.errorMessage, message].compactMap { $0 }.joined(separator: "\n")
     }
 
     /// macOS lets only the user allow this, so show its prompt and carry on once they have.
@@ -670,6 +674,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func restartTapMonitor() {
         tapMonitor.start()
+        // A Bluetooth trackpad can reconnect a few seconds after the Mac wakes.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.tapMonitor.start()
+        }
     }
 
     private func lookUpPointedWord() {
@@ -695,12 +704,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             word = found
         case .nothingThere:
             word = nil
-        case .positionsUnavailable(let plainTextPoint):
-            guard let plainTextPoint else {
-                show(nil, problem: "This app does not report where its words are. Copy the word into typed search.")
+        case .positionsUnavailable(let target):
+            // A private clipboard, such as a copied password, is never touched.
+            guard let target, !ClipboardCapture.isPrivate() else {
+                show(nil, problem: "MacDict cannot safely read a word here. Copy it into typed search.")
                 return
             }
-            word = await doubleClickCopier.word(at: plainTextPoint)
+            word = await doubleClickCopier.word(at: target.point, in: target.processID)
         }
         guard let word else {
             show(nil)

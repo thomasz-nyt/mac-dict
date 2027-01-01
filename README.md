@@ -43,7 +43,7 @@ Typed search needs no permission. Looking up selected text does:
 2. Choose **Grant Accessibility Access…** from the menu-bar menu.
 3. Enable MacDict in **System Settings → Privacy & Security → Accessibility**.
 
-Some apps, Alma among them, do not report where their words are. There, a tap on plain text double-clicks the word, copies it and restores your clipboard. Clipboard history apps may record the copied word. Other apps are only read, never clicked.
+Some apps, Alma among them, do not report where their words are. There, a tap on plain text double-clicks the word, copies it and restores your clipboard. Clipboard history apps may record the copied word. It is not done over buttons or links, or while the clipboard holds something marked private. Other apps are only read, never clicked.
 
 To keep the permission across rebuilds, create a local signing certificate once:
 
@@ -66,7 +66,9 @@ Tests that read the installed dictionaries are skipped where they are unavailabl
 
 - Apple's dictionary access calls used here are undocumented and may break in a macOS update. See [the decision record](docs/adr/0001-private-dictionary-services.md).
 - Synthesized pronunciation of words such as "read" and "lead" may not match the sense you want.
-- In apps that do not report word positions, a tap on a link inside text would open it.
+- In apps that do not report word positions, text in a clickable list row would be double-clicked.
+- A trackpad connected after MacDict starts is noticed only after sleep or a restart of MacDict.
+- Anything running as you can sign with the local certificate, and so imitate MacDict's Accessibility permission. Delete the certificate if that matters more than keeping the permission.
 - Three-finger tap cannot read words in images or scanned pages.
 - Global shortcuts are fixed.
 - Builds are not notarized. Build from source rather than bypass Gatekeeper.

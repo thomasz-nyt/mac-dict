@@ -55,4 +55,22 @@ final class ClipboardCaptureTests: XCTestCase {
 
         XCTAssertNil(pasteboard.string(forType: .string))
     }
+
+    func testNeverTouchesAClipboardMarkedAsPrivate() async {
+        for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+            let item = NSPasteboardItem()
+            item.setString("secret", forType: .string)
+            item.setString("", forType: NSPasteboard.PasteboardType(marker))
+            pasteboard.clearContents()
+            pasteboard.writeObjects([item])
+            let before = pasteboard.changeCount
+
+            var didCopy = false
+            let copied = await ClipboardCapture.text(from: pasteboard) { didCopy = true }
+
+            XCTAssertNil(copied, marker)
+            XCTAssertFalse(didCopy, marker)
+            XCTAssertEqual(pasteboard.changeCount, before, marker)
+        }
+    }
 }

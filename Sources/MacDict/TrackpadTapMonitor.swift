@@ -27,7 +27,8 @@ final class TrackpadTapMonitor {
     )
 
     private let onTap: () -> Void
-    private var tracker = GestureTracker()
+    // One per device, so that a mouse resting under a finger cannot end a trackpad gesture.
+    private var trackers: [UnsafeMutableRawPointer: GestureTracker] = [:]
     private var devices: CFArray?
 
     init(onTap: @escaping () -> Void) {
@@ -65,18 +66,19 @@ final class TrackpadTapMonitor {
             stopDevice(device)
         }
         self.devices = nil
-        tracker = GestureTracker()
+        trackers = [:]
     }
 
-    private func handle(touches: [CGPoint], timestamp: Double) {
-        guard let gesture = tracker.handle(touches: touches, timestamp: timestamp),
+    private func handle(touches: [CGPoint], timestamp: Double, device: UnsafeMutableRawPointer) {
+        guard let gesture = trackers[device, default: GestureTracker()].handle(touches: touches, timestamp: timestamp),
               TapRule.isThreeFingerTap(gesture) else {
             return
         }
         onTap()
     }
 
-    private static let callback: FrameCallback = { _, records, count, timestamp, _ in
+    private static let callback: FrameCallback = { device, records, count, timestamp, _ in
+        guard let device else { return 0 }
         var touches: [CGPoint] = []
         if let records {
             for index in 0..<Int(count) {
@@ -90,7 +92,7 @@ final class TrackpadTapMonitor {
             }
         }
         DispatchQueue.main.async {
-            TrackpadTapMonitor.current?.handle(touches: touches, timestamp: timestamp)
+            TrackpadTapMonitor.current?.handle(touches: touches, timestamp: timestamp, device: device)
         }
         return 0
     }
