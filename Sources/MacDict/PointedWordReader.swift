@@ -13,7 +13,12 @@ struct PointedWordReader {
         case nothingThere
         /// `target` is set when the pointer is on text that is safe to double-click.
         case positionsUnavailable(target: ClickTarget?)
+        /// The app exposes no text at all, so only what the user selected can be copied from it.
+        case selectionOnly(processID: pid_t)
     }
+
+    // Programs inside a terminal react to clicks, so these are never double-clicked.
+    private static let selectionOnlyApps: Set<String> = ["dev.herdr.app"]
 
     private static let chromiumBrowsers: Set<String> = [
         "com.google.Chrome", "org.chromium.Chromium", "com.microsoft.edgemac",
@@ -39,6 +44,12 @@ struct PointedWordReader {
         var found: AXUIElement?
         AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found)
         guard let element = found else { return .nothingThere }
+        var processID: pid_t = 0
+        if AXUIElementGetPid(element, &processID) == .success,
+           let bundle = NSRunningApplication(processIdentifier: processID)?.bundleIdentifier,
+           Self.selectionOnlyApps.contains(bundle) {
+            return .selectionOnly(processID: processID)
+        }
         switch word(in: element, at: point) {
         case .word(let word):
             // A selection's frame can also cover words outside it, so it must contain this one.

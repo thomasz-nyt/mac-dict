@@ -45,6 +45,8 @@ Typed search needs no permission. Looking up selected text does:
 
 Some apps, Alma among them, do not report where their words are. There, a tap on plain text double-clicks the word, copies it and restores your clipboard. Clipboard history apps may record the copied word. It is not done over buttons or links, or while the clipboard holds something marked private. Other apps are only read, never clicked.
 
+Herdr exposes no text at all. There, select a word, then tap: MacDict copies your selection without clicking.
+
 To keep the permission across rebuilds, create a local signing certificate once:
 
 ```bash

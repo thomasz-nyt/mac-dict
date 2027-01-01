@@ -223,29 +223,27 @@ final class AppModel: ObservableObject {
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
     private let model: AppModel
-    private let panel: NSPanel
+    private let window: NSWindow
 
     init(model: AppModel) {
         self.model = model
-        self.panel = NSPanel(
+        self.window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         super.init()
 
-        panel.delegate = self
-        panel.title = "MacDict"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.minSize = NSSize(width: 480, height: 400)
-        panel.isReleasedWhenClosed = false
-        panel.contentViewController = NSHostingController(
+        window.delegate = self
+        window.title = "MacDict"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        // Comes to whichever Space you are on when called, without staying on all of them.
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.minSize = NSSize(width: 480, height: 400)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(
             rootView: SearchPanelView(model: model, search: model.search) { [weak self] in
                 self?.close()
             }
@@ -253,8 +251,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(focusSearch: Bool) {
+        window.deminiaturize(nil)
         positionOnActiveScreen()
-        panel.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
         if focusSearch {
             model.focusSearch()
@@ -263,7 +262,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func close() {
         model.stopSpeechAndCancelLookup()
-        panel.orderOut(nil)
+        window.orderOut(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -274,14 +273,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         let pointer = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
         guard let visibleFrame = screen?.visibleFrame else {
-            panel.center()
+            window.center()
             return
         }
         let origin = NSPoint(
-            x: visibleFrame.midX - panel.frame.width / 2,
-            y: visibleFrame.maxY - panel.frame.height - 56
+            x: visibleFrame.midX - window.frame.width / 2,
+            y: visibleFrame.maxY - window.frame.height - 56
         )
-        panel.setFrameOrigin(origin)
+        window.setFrameOrigin(origin)
     }
 }
 
@@ -594,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private let pointedWordReader = PointedWordReader()
-    private let doubleClickCopier = DoubleClickCopier()
+    private let selectionCopier = SelectionCopier()
     private var isLookingUpPointedWord = false
     private lazy var wordPopup = WordPopup()
     private lazy var tapMonitor = TrackpadTapMonitor { [weak self] in
@@ -604,11 +603,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.accessory)
         setupMenuBar()
-        model.prepareTypedSearch()
-        panelController.show(focusSearch: true)
-        // Last, so that a shortcut conflict warning is not cleared by the reset above.
         registerHotKeys()
         startTapLookup()
+        // Starts quietly in the menu bar, unless there is a warning that needs to be seen.
+        if model.search.errorMessage != nil {
+            panelController.show(focusSearch: true)
+        }
+    }
+
+    /// Opening the app again while it runs brings up the search window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showTypedSearch()
+        return false
     }
 
     private func startTapLookup() {
@@ -710,7 +716,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 show(nil, problem: "MacDict cannot safely read a word here. Copy it into typed search.")
                 return
             }
-            word = await doubleClickCopier.word(at: target.point, in: target.processID)
+            word = await selectionCopier.word(at: target.point, in: target.processID)
+        case .selectionOnly(let processID):
+            guard !ClipboardCapture.isPrivate() else {
+                show(nil, problem: "The clipboard holds something private, so MacDict left it alone.")
+                return
+            }
+            guard let selected = await selectionCopier.selection(in: processID) else {
+                show(nil, problem: "Select a word here first, then tap.")
+                return
+            }
+            word = selected
         }
         guard let word else {
             show(nil)
@@ -832,8 +848,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
-        // The search panel floats above normal windows and would cover Settings.
-        panelController.close()
         let window = settingsWindow ?? makeSettingsWindow()
         settingsWindow = window
         NSApplication.shared.activate(ignoringOtherApps: true)

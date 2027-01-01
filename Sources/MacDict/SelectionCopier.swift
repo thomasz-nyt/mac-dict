@@ -2,14 +2,20 @@ import AppKit
 import ApplicationServices
 import MacDictCore
 
-/// For apps that do not report where their words are: selects the word with a double-click, copies
-/// it and restores the clipboard. See docs/adr/0002.
+/// For apps whose text cannot be read: copies it through the app's own Copy item and restores the
+/// clipboard. See docs/adr/0002.
 @MainActor
-struct DoubleClickCopier {
+struct SelectionCopier {
+    /// Selects the word with a double-click first.
     func word(at point: CGPoint, in processID: pid_t) async -> String? {
         doubleClick(at: point)
         // The app needs a moment to apply the selection before it can copy it.
         try? await Task.sleep(for: .milliseconds(150))
+        return await selection(in: processID)
+    }
+
+    /// Reads what is already selected, without clicking.
+    func selection(in processID: pid_t) async -> String? {
         // The app's own Copy item works with any keyboard layout and cannot reach another app.
         guard let copyItem = copyMenuItem(of: processID) else { return nil }
         // A generous wait, because a copy that lands after it would replace the clipboard for good.
