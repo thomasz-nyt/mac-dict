@@ -8,3 +8,4 @@ A three-finger tap is detected with the private MultitouchSupport framework, and
 - Character-at-position returned the first word every time in Chrome, so word bounds are checked instead.
 - System Look up on three-finger tap must be turned off, or both react.
 - The word under the pointer wins. Selected text can be left over from earlier, so it counts only when the pointer is on the selection.
+- Some apps report no word positions and no selection. Only there, and only over plain text, we double-click the word, copy it and restore the clipboard. This clicks in the other app, which we otherwise avoid.

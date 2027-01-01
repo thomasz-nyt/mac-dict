@@ -27,7 +27,13 @@ if otool -L "$APP_DIR/Contents/MacOS/MacDict" | grep -E '/(opt/homebrew|usr/loca
     exit 1
 fi
 
-codesign --force --deep --sign - "$APP_DIR"
+# A stable identity keeps the Accessibility permission across rebuilds; "-" signs anonymously.
+IDENTITY="${SIGN_IDENTITY:-MacDict Local Signing}"
+if ! security find-identity -p codesigning | grep -qF "$IDENTITY"; then
+    IDENTITY="-"
+    echo "No signing certificate. Run Scripts/create-signing-certificate.sh once to keep permissions."
+fi
+codesign --force --deep --sign "$IDENTITY" "$APP_DIR"
 
 echo "Built $APP_DIR"
 echo "Run with: open '$APP_DIR'"

@@ -8,6 +8,7 @@ Functional MVP for macOS 14+ on Apple Silicon. Distributed as source while no Ap
 
 ## Features
 
+- Tap a word with three fingers to see it in a popup. Turn off **Look up & data detectors** in Trackpad settings.
 - Look up selected text from another app with Control–Option–D.
 - Type an English or Chinese word with Control–Option–Space.
 - English definitions from New Oxford American Dictionary.
@@ -42,9 +43,15 @@ Typed search needs no permission. Looking up selected text does:
 2. Choose **Grant Accessibility Access…** from the menu-bar menu.
 3. Enable MacDict in **System Settings → Privacy & Security → Accessibility**.
 
-MacDict reads `kAXSelectedTextAttribute` from the focused control. It does not simulate Command–C or modify the clipboard.
+Some apps, Alma among them, do not report where their words are. There, a tap on plain text double-clicks the word, copies it and restores your clipboard. Clipboard history apps may record the copied word. Other apps are only read, never clicked.
 
-Ad-hoc builds can lose the permission after the binary changes. Remove the old MacDict entry and add the new build.
+To keep the permission across rebuilds, create a local signing certificate once:
+
+```bash
+Scripts/create-signing-certificate.sh
+```
+
+It adds "MacDict Local Signing" to your login keychain. Without it, builds are signed anonymously and macOS asks again after each change.
 
 ## Verification
 
@@ -59,5 +66,7 @@ Tests that read the installed dictionaries are skipped where they are unavailabl
 
 - Apple's dictionary access calls used here are undocumented and may break in a macOS update. See [the decision record](docs/adr/0001-private-dictionary-services.md).
 - Synthesized pronunciation of words such as "read" and "lead" may not match the sense you want.
+- In apps that do not report word positions, a tap on a link inside text would open it.
+- Three-finger tap cannot read words in images or scanned pages.
 - Global shortcuts are fixed.
 - Builds are not notarized. Build from source rather than bypass Gatekeeper.

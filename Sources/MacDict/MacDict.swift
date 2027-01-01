@@ -180,9 +180,10 @@ final class AppModel: ObservableObject {
     let search: SearchModel
     let recentQueries: RecentQueriesStore
     let speech = SpeechService()
+    let dictionaries = DictionaryLookup()
 
     private init() {
-        let dictionaries = DictionaryLookup()
+        let dictionaries = self.dictionaries
         let recentQueries = RecentQueriesStore()
         self.recentQueries = recentQueries
         self.search = SearchModel(
@@ -592,6 +593,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let typedSearchHotKey = HotKeyManager(id: 2)
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    private let pointedWordReader = PointedWordReader()
+    private let doubleClickCopier = DoubleClickCopier()
+    private var isLookingUpPointedWord = false
+    private lazy var wordPopup = WordPopup()
+    private lazy var tapMonitor = TrackpadTapMonitor { [weak self] in
+        self?.lookUpPointedWord()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -600,6 +608,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.show(focusSearch: true)
         // Last, so that a shortcut conflict warning is not cleared by the reset above.
         registerHotKeys()
+        startTapLookup()
+    }
+
+    private func startTapLookup() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
+            self,
+            selector: #selector(applicationCameForward),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        // Trackpads stop reporting after sleep until they are started again.
+        workspace.addObserver(self, selector: #selector(restartTapMonitor), name: NSWorkspace.didWakeNotification, object: nil)
+        requestAccessibilityIfNeeded()
+
+        guard tapMonitor.start() else {
+            model.search.errorMessage = "No trackpad was found, so three-finger tap is off."
+            return
+        }
+        if systemLookUpUsesThreeFingerTap {
+            model.search.errorMessage =
+                "Turn off “Look up & data detectors” in System Settings → Trackpad, or both will answer a tap."
+        }
+    }
+
+    /// macOS lets only the user allow this, so show its prompt and carry on once they have.
+    private func requestAccessibilityIfNeeded() {
+        guard !AXIsProcessTrusted() else {
+            requestTextPositionsFromFrontmost()
+            return
+        }
+        selectedTextReader.requestPermission()
+        Task { [weak self] in
+            while !AXIsProcessTrusted() {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            self?.requestTextPositionsFromFrontmost()
+        }
+    }
+
+    private func requestTextPositionsFromFrontmost() {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication else { return }
+        pointedWordReader.requestTextPositions(from: frontmost)
+    }
+
+    private var systemLookUpUsesThreeFingerTap: Bool {
+        let value = CFPreferencesCopyAppValue(
+            "TrackpadThreeFingerTapGesture" as CFString,
+            "com.apple.AppleMultitouchTrackpad" as CFString
+        )
+        return (value as? Int ?? 0) != 0
+    }
+
+    @objc private func applicationCameForward(_ notification: Notification) {
+        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        pointedWordReader.requestTextPositions(from: application)
+    }
+
+    @objc private func restartTapMonitor() {
+        tapMonitor.start()
+    }
+
+    private func lookUpPointedWord() {
+        guard AXIsProcessTrusted() else {
+            selectedTextReader.requestPermission()
+            return
+        }
+        // A second tap must not overlap the first one's use of the clipboard.
+        guard !isLookingUpPointedWord else { return }
+        isLookingUpPointedWord = true
+        // Closed first, because the popup would otherwise close on the simulated click.
+        wordPopup.close()
+        Task {
+            defer { isLookingUpPointedWord = false }
+            await lookUpWordUnderPointer()
+        }
+    }
+
+    private func lookUpWordUnderPointer() async {
+        let word: String?
+        switch pointedWordReader.wordUnderPointer() {
+        case .word(let found):
+            word = found
+        case .nothingThere:
+            word = nil
+        case .positionsUnavailable(let plainTextPoint):
+            guard let plainTextPoint else {
+                show(nil, problem: "This app does not report where its words are. Copy the word into typed search.")
+                return
+            }
+            word = await doubleClickCopier.word(at: plainTextPoint)
+        }
+        guard let word else {
+            show(nil)
+            return
+        }
+        let result = await model.dictionaries.result(for: word)
+        if !result.isEmpty, result.speakableWord != nil {
+            model.recentQueries.record(result.query)
+        }
+        show(result)
+    }
+
+    private func show(_ result: LookupResult?, problem: String? = nil) {
+        var view = WordPopupView(result: result) { [weak self] word in
+            self?.model.speech.speakEnglish(word)
+        }
+        if let problem { view.problem = problem }
+        wordPopup.show(view)
     }
 
     private func setupMenuBar() {
